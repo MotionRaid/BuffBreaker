@@ -1,5 +1,5 @@
 local DB_DEFAULTS = {
-    autolog = true, hud = false, locked = false, onlyBuffs = true, announce = true,
+    autolog = true, hud = false, locked = false, onlyBuffs = false, announce = true,
     point = { "CENTER", "UIParent", "CENTER", 0, 200 },
     winPoint = { "CENTER", "UIParent", "CENTER", 0, 0 },
 }
@@ -125,9 +125,20 @@ end
 -- a kill, the moment it happens -----------------------------------------------------
 local refreshWin, refreshHud
 
+local UNKNOWN = "Unknown player"
+local PAIR_WINDOW = 6    -- seconds: an unnamed kill this close to a named one is the same kill
+
 local function addLive(name, rank, honor)
     local now = time()
     local key = norm(name)
+    if not key and now - lastLive <= PAIR_WINDOW then return end
+    local reuse
+    if key then
+        for i, l in ipairs(BuffBreakerDB.live) do
+            if (l.at or 0) < now - PAIR_WINDOW then break end
+            if l.victim == UNKNOWN then reuse = i break end
+        end
+    end
     for _, l in ipairs(BuffBreakerDB.live) do   -- the same kill seen twice: keep one, add what's new
         if key and (l.at or 0) >= now - 10 and sameName(l.victim, name) then
             l.rank, l.honor = l.rank or rank, l.honor or honor
@@ -149,7 +160,7 @@ local function addLive(name, rank, honor)
     table.sort(buffs)
     local k = {
         t = date("%Y-%m-%d %H:%M:%S"), at = now, live = true,
-        victim = e.name or (name and name:gsub("%-", " ")) or "Unknown player", level = e.level, class = e.class, race = e.race, guild = e.guild,
+        victim = e.name or (name and name:gsub("%-", " ")) or UNKNOWN, level = e.level, class = e.class, race = e.race, guild = e.guild,
         zone = get(GetRealZoneText) or get(GetZoneText), subzone = get(GetSubZoneText),
         rank = rank, honor = honor, buffs = buffs, me = unitFullName("player"),
     }
@@ -162,7 +173,14 @@ local function addLive(name, rank, honor)
             k.x, k.y = math.floor(x * 1000 + 0.5) / 10, math.floor(y * 1000 + 0.5) / 10
         end
     end
-    table.insert(BuffBreakerDB.live, 1, k)
+    if reuse then
+        local old = BuffBreakerDB.live[reuse]
+        k.t, k.at = old.t, old.at
+        k.rank, k.honor = k.rank or old.rank, k.honor or old.honor
+        BuffBreakerDB.live[reuse] = k
+    else
+        table.insert(BuffBreakerDB.live, 1, k)
+    end
     while #BuffBreakerDB.live > MAX_LIVE do table.remove(BuffBreakerDB.live) end
     lastLive = now
     if BuffBreakerDB.announce then
@@ -226,8 +244,17 @@ for _, f in ipairs(HONOR_FORMATS) do
     f.pattern = "^" .. p .. "$"
 end
 
+local function noteUnmatched(msg)
+    local d = BuffBreakerDB.honorDebug or {}
+    BuffBreakerDB.honorDebug = d
+    table.insert(d, 1, { t = date("%Y-%m-%d %H:%M:%S"), zone = get(GetRealZoneText),
+                         msg = (type(msg) == "string" and not issecret(msg)) and msg or nil,
+                         hidden = issecret(msg) or nil, kind = type(msg) })
+    while #d > 5 do table.remove(d) end
+end
+
 local function onHonorMessage(msg)
-    if type(msg) ~= "string" or issecret(msg) then return false end
+    if type(msg) ~= "string" or issecret(msg) then noteUnmatched(msg) return false end
     for _, f in ipairs(HONOR_FORMATS) do
         local caps = { msg:match(f.pattern) }
         if caps[1] then
@@ -235,6 +262,7 @@ local function onHonorMessage(msg)
             return true
         end
     end
+    noteUnmatched(msg)
     return false
 end
 
@@ -249,8 +277,8 @@ local function onPvPKillCount()
     local hk = hkCount()
     if not hk or not lastHK or hk <= lastHK then lastHK = hk or lastHK return end
     lastHK = hk
-    C_Timer.After(1.5, function()
-        if time() - lastLive <= 3 then return end
+    C_Timer.After(3, function()
+        if time() - lastLive <= PAIR_WINDOW then return end
         local name
         if get(UnitIsPlayer, "target") and get(UnitIsEnemy, "player", "target") and get(UnitIsDeadOrGhost, "target") then
             scanUnit("target")
@@ -554,6 +582,22 @@ ev:SetScript("OnEvent", function(_, event, arg, ...)
         BuffBreakerDB.shown = nil
         for k, v in pairs(DB_DEFAULTS) do if BuffBreakerDB[k] == nil then BuffBreakerDB[k] = v end end
         BuffBreakerDB.live = BuffBreakerDB.live or {}
+        if not BuffBreakerDB.v3 then
+            BuffBreakerDB.onlyBuffs = false
+            BuffBreakerDB.v3 = true
+        end
+        local live, keep = BuffBreakerDB.live, {}
+        for i, l in ipairs(live) do
+            local dupe = false
+            if l.victim == UNKNOWN then
+                for j = math.max(1, i - 3), math.min(#live, i + 3) do
+                    local o = live[j]
+                    if j ~= i and o.victim ~= UNKNOWN and math.abs((o.at or 0) - (l.at or 0)) <= PAIR_WINDOW then dupe = true break end
+                end
+            end
+            if not dupe then keep[#keep + 1] = l end
+        end
+        BuffBreakerDB.live = keep
         buildHud()
         buildWin()
         refreshHud()
