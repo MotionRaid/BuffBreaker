@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: BuffBreaker
+## Notes: Kill log of players you killed and the world buffs you took from them. /bb to open.
+## SavedVariables: BuffBreakerDB
+Data.lua
+BuffBreaker.lua

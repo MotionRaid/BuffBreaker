@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+world_buff_kills.json
+wb_kills.json
+WoWCombatLog-*.txt
