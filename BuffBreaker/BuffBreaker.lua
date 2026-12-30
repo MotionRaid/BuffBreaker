@@ -330,9 +330,21 @@ local function buildHud()
     hud:SetMovable(true)
     hud:EnableMouse(true)
     hud:RegisterForDrag("LeftButton")
-    hud:SetScript("OnDragStart", function(self) if not BuffBreakerDB.locked then self:StartMoving() end end)
+    hud:SetScript("OnDragStart", function(self)
+        if not BuffBreakerDB.locked then self.dragging = true; self:StartMoving() end
+    end)
     hud:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); savePoint(self, "point") end)
-    hud:SetScript("OnMouseUp", function(_, button) if button == "RightButton" and win then win:SetShown(not win:IsShown()) end end)
+    hud:SetScript("OnMouseUp", function(self)   -- a click opens the kill log; a drag only moves the box
+        if self.dragging then self.dragging = nil return end
+        if win then win:SetShown(not win:IsShown()) end
+    end)
+    hud:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Click to open the kill log")
+        if not BuffBreakerDB.locked then GameTooltip:AddLine("Drag to move", 0.7, 0.7, 0.7) end
+        GameTooltip:Show()
+    end)
+    hud:SetScript("OnLeave", function() GameTooltip:Hide() end)
     hudText = hud:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     hudText:SetPoint("CENTER")
 end
