@@ -3,3 +3,4 @@ __pycache__/
 world_buff_kills.json
 wb_kills.json
 WoWCombatLog-*.txt
+BuffBreaker/Data.lua
